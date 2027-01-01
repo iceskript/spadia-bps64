@@ -37,39 +37,7 @@
         </section>
 
         @if (auth()->user()->hasRole('keuangan') && $realisasi->status_verifikasi === 'pending')
-            <section class="space-y-4 rounded-md bg-white p-4 shadow-sm">
-                <h3>Verifikasi keuangan</h3>
-                <form action="{{ route('spt-realisasi.approve', $realisasi) }}" method="POST" aria-labelledby="approve-heading">
-                    @csrf
-                    <h4 id="approve-heading">Setujui dan perbarui anggaran</h4>
-                    <div>
-                        <label for="anggaran_id">Baris anggaran kegiatan dan tahun terkait <span aria-hidden="true">*</span></label>
-                        <select id="anggaran_id" name="anggaran_id" required>
-                            <option value="">Pilih baris anggaran</option>
-                            @foreach ($anggarans as $anggaran)
-                                <option value="{{ $anggaran->id }}" @selected((string) old('anggaran_id') === (string) $anggaran->id)>
-                                    {{ $anggaran->version_type }} — POK {{ $anggaran->kode_pok }} — realisasi {{ $anggaran->realisasi }}
-                                </option>
-                            @endforeach
-                        </select>
-                        @error('anggaran_id')<p role="alert">{{ $message }}</p>@enderror
-                    </div>
-                    <div>
-                        <label for="approve-notes">Catatan verifikasi</label>
-                        <textarea id="approve-notes" name="catatan_verifikasi">{{ old('catatan_verifikasi') }}</textarea>
-                    </div>
-                    <button type="submit">Setujui realisasi</button>
-                </form>
-                <form action="{{ route('spt-realisasi.reject', $realisasi) }}" method="POST" aria-labelledby="reject-heading">
-                    @csrf
-                    <h4 id="reject-heading">Tolak realisasi</h4>
-                    <div>
-                        <label for="reject-notes">Catatan verifikasi</label>
-                        <textarea id="reject-notes" name="catatan_verifikasi">{{ old('catatan_verifikasi') }}</textarea>
-                    </div>
-                    <button type="submit">Tolak realisasi</button>
-                </form>
-            </section>
+            <p><a href="{{ route('approval.show', $realisasi) }}">Buka verifikasi keuangan</a></p>
         @elseif ($realisasi->status_verifikasi === 'rejected')
             <p><a href="{{ route('spt-realisasi.create', ['spt_pegawai_id' => $realisasi->spt_pegawai_id]) }}">Kirim ulang realisasi</a></p>
         @endif

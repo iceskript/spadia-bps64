@@ -8,6 +8,7 @@ use App\Models\PejabatTtd;
 use App\Models\Spt;
 use App\Models\TarifHotel;
 use App\Models\TarifTransport;
+use App\Services\DocxService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -15,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class SptController extends Controller
 {
@@ -155,6 +157,13 @@ class SptController extends Controller
             'tarifBandara' => $tarifTransport->filter(fn ($tarif) => mb_strtolower($tarif->jenis) === 'bandara'),
             'provinces' => TarifHotel::query()->orderBy('provinsi')->pluck('provinsi'),
         ]);
+    }
+
+    public function generateSptDocx(Spt $spt, DocxService $docxService): BinaryFileResponse
+    {
+        $path = $docxService->generateSptDocx((int) $spt->getKey());
+
+        return response()->download($path, basename($path));
     }
 
     public function edit(Spt $spt): View|JsonResponse

@@ -3,6 +3,9 @@
     <main class="mx-auto max-w-7xl space-y-4 px-4 py-8 sm:px-6 lg:px-8">
         @if (session('status'))<p role="status">{{ session('status') }}</p>@endif
         <p><a href="{{ route('spt-realisasi.create') }}">Isi realisasi</a></p>
+        @if (auth()->user()->hasRole('keuangan'))
+            <p><a href="{{ route('approval.index') }}">Buka verifikasi pending</a></p>
+        @endif
         <div class="overflow-x-auto rounded-md bg-white p-4 shadow-sm">
             <table class="min-w-full divide-y divide-gray-200 text-left text-sm">
                 <caption class="sr-only">Daftar penugasan dan realisasi SPT</caption>

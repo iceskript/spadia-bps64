@@ -1,10 +1,15 @@
 <?php
 
 use App\Http\Controllers\AnggaranController;
+use App\Http\Controllers\ApprovalController;
+use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\BagianController;
 use App\Http\Controllers\JabatanController;
 use App\Http\Controllers\KegiatanController;
+use App\Http\Controllers\LaporanController;
+use App\Http\Controllers\LaporanPegawaiController;
 use App\Http\Controllers\PegawaiController;
+use App\Http\Controllers\PegawaiSptController;
 use App\Http\Controllers\PejabatTtdController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SptController;
@@ -45,6 +50,22 @@ Route::middleware(['auth', 'role:keuangan'])->prefix('keuangan')->group(function
 
 Route::middleware(['auth', 'role:pegawai'])->prefix('pegawai')->group(function () {
     Route::view('/dashboard', 'dashboard.pegawai')->name('pegawai.dashboard');
+    Route::get('/spt', [PegawaiSptController::class, 'index'])->name('pegawai.spt.index');
+    Route::get('/spt/{sptPegawai}/laporan.docx', [PegawaiSptController::class, 'downloadDocx'])
+        ->name('pegawai.spt.laporan.docx');
+    Route::post('/spt/{sptPegawai}/bukti', [AttachmentController::class, 'store'])
+        ->name('pegawai.spt.bukti.store');
+    Route::delete('/bukti/{attachment}', [AttachmentController::class, 'destroy'])
+        ->name('pegawai.bukti.destroy');
+    Route::post('/spt/{sptPegawai}/laporan', [LaporanPegawaiController::class, 'store'])
+        ->name('pegawai.spt.laporan.store');
+    Route::get('/spt/{sptPegawai}/generate-laporan-docx', [LaporanPegawaiController::class, 'generateLaporanDocx'])
+        ->name('pegawai.spt.generate-laporan-docx');
+    Route::post('/laporan/generate-ai', [LaporanPegawaiController::class, 'generateAi'])
+        ->name('pegawai.laporan.generate-ai');
+    Route::get('/spt/{sptPegawai}', [PegawaiSptController::class, 'show'])->name('pegawai.spt.show');
+    Route::post('/spt/{sptPegawai}/realisasi', [SptRealisasiController::class, 'storeForPegawai'])
+        ->name('pegawai.spt.realisasi');
 });
 
 Route::middleware(['auth', 'can:kelola_master'])->prefix('master')->name('master.')->group(function () {
@@ -64,6 +85,12 @@ Route::middleware(['auth', 'role:admin'])->prefix('master')->name('master.')->gr
 });
 
 Route::middleware(['auth', 'role:admin|pimpinan|keuangan'])->group(function () {
+    Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan.index');
+    Route::get('/laporan/export-pdf', [LaporanController::class, 'exportPdf'])->name('laporan.pdf');
+    Route::get('/laporan/export-xls', [LaporanController::class, 'exportXls'])->name('laporan.xls');
+
+    Route::get('/spt/{spt}/generate-spt-docx', [SptController::class, 'generateSptDocx'])
+        ->name('spt.generate-spt-docx');
     Route::resource('spt', SptController::class);
     Route::post('spt/{spt}/status', [SptController::class, 'setStatus'])->name('spt.set-status');
     Route::resource('spt-pegawai', SptPegawaiController::class)
@@ -78,8 +105,16 @@ Route::middleware(['auth', 'role:admin|pimpinan|keuangan|pegawai'])->group(funct
 });
 
 Route::middleware(['auth', 'role:keuangan'])->prefix('spt-realisasi')->name('spt-realisasi.')->group(function () {
-    Route::post('{sptRealisasi}/approve', [SptRealisasiController::class, 'approve'])->name('approve');
-    Route::post('{sptRealisasi}/reject', [SptRealisasiController::class, 'reject'])->name('reject');
+    Route::post('{sptRealisasi}/approve', [ApprovalController::class, 'approve'])->name('approve');
+    Route::post('{sptRealisasi}/reject', [ApprovalController::class, 'reject'])->name('reject');
+});
+
+Route::middleware(['auth', 'role:keuangan'])->prefix('approval')->name('approval.')->group(function () {
+    Route::get('/', [ApprovalController::class, 'index'])->name('index');
+    Route::get('/riwayat', [ApprovalController::class, 'riwayat'])->name('riwayat');
+    Route::get('/{sptRealisasi}', [ApprovalController::class, 'show'])->name('show');
+    Route::post('/{sptRealisasi}/approve', [ApprovalController::class, 'approve'])->name('approve');
+    Route::post('/{sptRealisasi}/reject', [ApprovalController::class, 'reject'])->name('reject');
 });
 
 Route::middleware('auth')->group(function () {

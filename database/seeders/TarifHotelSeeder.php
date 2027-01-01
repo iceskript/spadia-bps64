@@ -29,7 +29,6 @@ class TarifHotelSeeder extends Seeder
             TarifHotel::firstOrCreate(
                 ['provinsi' => $provinsi],
                 [
-                    'walkot_kdprd' => $walkotKdprd,
                     'eselon_2' => $eselon2,
                     'eselon_3' => $eselon3Gol4,
                     'eselon_4' => $eselon4Gol321,

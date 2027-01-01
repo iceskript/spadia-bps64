@@ -14,8 +14,10 @@ use App\Models\TarifLain;
 use App\Models\TarifTransport;
 use App\Models\TarifUh;
 use App\Models\User;
+use App\Notifications\SptRealisasiReviewed;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -146,18 +148,108 @@ class SptTransactionsTest extends TestCase
             'realisasi' => 0,
         ]);
 
+        $this->actingAs($keuanganUser)->get(route('approval.index'))->assertOk();
+        $this->get(route('approval.show', $realisasi))->assertOk();
+        Notification::fake();
         $this->actingAs($keuanganUser)->post(route('spt-realisasi.approve', $realisasi), [
             'anggaran_id' => $anggaran->getKey(),
         ])->assertRedirect();
 
+        Notification::assertSentOnDemand(SptRealisasiReviewed::class);
         $this->assertSame('approved', $realisasi->fresh()->status_verifikasi);
+        $this->assertSame('rampung', $spt->fresh()->status_spt);
         $this->assertSame('125.50', $anggaran->fresh()->realisasi);
         $this->assertDatabaseHas('activity_logs', ['type' => 'approval']);
+        $this->get(route('approval.riwayat'))->assertOk();
 
         $this->post(route('spt-realisasi.approve', $realisasi), [
             'anggaran_id' => $anggaran->getKey(),
         ])->assertSessionHasErrors('status_verifikasi');
         $this->assertSame('125.50', $anggaran->fresh()->realisasi);
+    }
+
+    public function test_it_approves_all_pending_spt_realisasi_against_one_combined_budget_and_warns_for_missing_email(): void
+    {
+        $keuanganUser = $this->userWithRole('keuangan');
+        $kegiatan = $this->kegiatan();
+        $spt = $this->spt($keuanganUser, $kegiatan);
+        $firstPegawai = Pegawai::query()->create([
+            'nip' => '19870003',
+            'nama' => 'Pegawai Tanpa Email',
+            'golongan' => 'III',
+            'is_active' => true,
+        ]);
+        $secondPegawai = Pegawai::query()->create([
+            'nip' => '19870004',
+            'nama' => 'Pegawai Kedua',
+            'golongan' => 'III',
+            'email' => 'pegawai-kedua@example.test',
+            'is_active' => true,
+        ]);
+        $first = $this->pendingRealization($spt, $firstPegawai, 60, 1);
+        $second = $this->pendingRealization($spt, $secondPegawai, 70, 2);
+        $anggaran = Anggaran::query()->create([
+            'tahun' => $spt->tahun,
+            'version_type' => 'murni',
+            'kegiatan_id' => $kegiatan->getKey(),
+            'kode_pok' => '524119',
+            'pagu' => 100,
+            'realisasi' => 0,
+        ]);
+
+        $this->actingAs($keuanganUser)->post(route('approval.approve', $first), [
+            'scope' => 'spt',
+            'anggaran_id' => $anggaran->getKey(),
+        ])->assertSessionHasErrors([
+            'anggaran_id' => 'Realisasi melebihi sisa pagu',
+        ]);
+        $this->assertSame('pending', $first->fresh()->status_verifikasi);
+        $this->assertSame('0.00', $anggaran->fresh()->realisasi);
+
+        $anggaran->update(['pagu' => 200]);
+        $this->post(route('approval.approve', $first), [
+            'scope' => 'spt',
+            'anggaran_id' => $anggaran->getKey(),
+        ])->assertSessionHas('warning');
+
+        $this->assertSame('approved', $first->fresh()->status_verifikasi);
+        $this->assertSame('approved', $second->fresh()->status_verifikasi);
+        $this->assertSame('130.00', $anggaran->fresh()->realisasi);
+        $this->assertSame('rampung', $spt->fresh()->status_spt);
+        $this->assertDatabaseCount('activity_logs', 2);
+    }
+
+    public function test_it_requires_a_rejection_note_and_notifies_the_pegawai(): void
+    {
+        $keuanganUser = $this->userWithRole('keuangan');
+        $spt = $this->spt($keuanganUser);
+        $pegawai = Pegawai::query()->create([
+            'nip' => '19870005',
+            'nama' => 'Pegawai Ditolak',
+            'golongan' => 'III',
+            'email' => 'pegawai-ditolak@example.test',
+            'is_active' => true,
+        ]);
+        $realisasi = $this->pendingRealization($spt, $pegawai, 50, 1);
+        $this->actingAs($keuanganUser);
+
+        $this->post(route('approval.reject', $realisasi), [
+            'catatan' => 'Tidak.',
+        ])->assertSessionHasErrors('catatan');
+
+        Notification::fake();
+        $this->post(route('approval.reject', $realisasi), [
+            'catatan' => 'Bukti perjalanan belum lengkap.',
+        ])->assertRedirect();
+
+        $this->assertSame('rejected', $realisasi->fresh()->status_verifikasi);
+        $this->assertSame('Bukti perjalanan belum lengkap.', $realisasi->fresh()->catatan_verifikasi);
+        $this->assertNotNull($realisasi->fresh()->verified_at);
+        $this->assertDatabaseHas('activity_logs', [
+            'type' => 'approval',
+            'action' => 'Reject realisasi',
+        ]);
+        Notification::assertSentOnDemand(SptRealisasiReviewed::class);
     }
 
     private function userWithRole(string $roleName): User
@@ -201,6 +293,24 @@ class SptTransactionsTest extends TestCase
             'lama' => 4,
             'status_spt' => 'panjar',
             'created_by' => $creator->getKey(),
+        ]);
+    }
+
+    private function pendingRealization(Spt $spt, Pegawai $pegawai, int $amount, int $number): SptRealisasi
+    {
+        $assigned = SptPegawai::query()->create([
+            'spt_id' => $spt->getKey(),
+            'pegawai_id' => $pegawai->getKey(),
+            'nomor_urut' => $number,
+            'golongan' => $pegawai->golongan,
+            'jabatan' => 'Analis',
+            'acuan_total' => $amount,
+        ]);
+
+        return $assigned->realisasi()->create([
+            'real_total' => $amount,
+            'selisih_total' => 0,
+            'status_verifikasi' => 'pending',
         ]);
     }
 }

@@ -9,7 +9,11 @@
                 <ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
             </div>
         @endif
-        <p><a href="{{ route('spt.index') }}">Kembali ke daftar SPT</a> · <a href="{{ route('spt.edit', $spt) }}">Ubah SPT</a></p>
+        <p>
+            <a href="{{ route('spt.index') }}">Kembali ke daftar SPT</a> ·
+            <a href="{{ route('spt.edit', $spt) }}">Ubah SPT</a> ·
+            <a href="{{ route('spt.generate-spt-docx', $spt) }}">Generate DOCX SPT</a>
+        </p>
         <section aria-labelledby="spt-detail-heading" class="rounded-md bg-white p-4 shadow-sm">
             <h3 id="spt-detail-heading">Ringkasan perjalanan</h3>
             <dl>

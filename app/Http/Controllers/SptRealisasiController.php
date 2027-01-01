@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Anggaran;
 use App\Models\SptPegawai;
 use App\Models\SptRealisasi;
 use App\Support\Money;
@@ -134,6 +133,26 @@ class SptRealisasiController extends Controller
             : redirect()->route('spt-realisasi.show', $result)->with('status', 'Realisasi berhasil dikirim untuk verifikasi.');
     }
 
+    public function storeForPegawai(Request $request, SptPegawai $sptPegawai): JsonResponse|RedirectResponse
+    {
+        $sptPegawai->load(['pegawai', 'spt']);
+        $this->authorizeSptPegawai($request, $sptPegawai);
+        if (! $sptPegawai->spt) {
+            abort(404);
+        }
+
+        $request->merge(['spt_pegawai_id' => $sptPegawai->getKey()]);
+        $response = $this->store($request);
+
+        if ($response instanceof JsonResponse) {
+            return $response;
+        }
+
+        return redirect()
+            ->route('pegawai.spt.show', $sptPegawai)
+            ->with('status', 'Realisasi berhasil dikirim untuk verifikasi.');
+    }
+
     public function show(Request $request, SptRealisasi $sptRealisasi): View|JsonResponse
     {
         $sptRealisasi->load(['sptPegawai.spt.kegiatan', 'sptPegawai.pegawai', 'verifiedBy']);
@@ -144,99 +163,7 @@ class SptRealisasiController extends Controller
 
         return $request->expectsJson()
             ? response()->json($sptRealisasi)
-            : view('spt-realisasi.show', [
-                'realisasi' => $sptRealisasi,
-                'anggarans' => Anggaran::query()
-                    ->where('tahun', $sptRealisasi->sptPegawai->spt->tahun)
-                    ->where('kegiatan_id', $sptRealisasi->sptPegawai->spt->kegiatan_id)
-                    ->orderByRaw("CASE WHEN version_type = 'perubahan' THEN 0 ELSE 1 END")
-                    ->orderBy('kode_pok')
-                    ->get(),
-            ]);
-    }
-
-    public function approve(Request $request, SptRealisasi $sptRealisasi): JsonResponse|RedirectResponse
-    {
-        abort_unless($request->user()->hasRole('keuangan'), 403);
-
-        $data = $request->validate([
-            'anggaran_id' => ['required', 'integer', 'exists:anggaran,id'],
-            'catatan_verifikasi' => ['nullable', 'string'],
-        ]);
-
-        DB::transaction(function () use ($request, $sptRealisasi, $data) {
-            $record = SptRealisasi::query()->lockForUpdate()->findOrFail($sptRealisasi->getKey());
-            if ($record->status_verifikasi !== 'pending') {
-                throw ValidationException::withMessages([
-                    'status_verifikasi' => 'Hanya realisasi berstatus pending yang dapat disetujui.',
-                ]);
-            }
-
-            $sptPegawai = SptPegawai::query()->with('spt')->findOrFail($record->spt_pegawai_id);
-            $spt = $sptPegawai->spt;
-            if (! $spt) {
-                abort(404);
-            }
-
-            $anggaran = Anggaran::query()
-                ->whereKey($data['anggaran_id'])
-                ->where('tahun', $spt->tahun)
-                ->where('kegiatan_id', $spt->kegiatan_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-            $realisasiAnggaran = Money::toCents($anggaran->realisasi) + Money::toCents($record->real_total);
-            if ($realisasiAnggaran > 999999999999999) {
-                throw ValidationException::withMessages([
-                    'anggaran_id' => 'Realisasi anggaran melebihi batas maksimum nilai uang.',
-                ]);
-            }
-            $anggaran->realisasi = Money::fromCents($realisasiAnggaran);
-            $anggaran->save();
-
-            $record->update([
-                'status_verifikasi' => 'approved',
-                'verified_by' => $request->user()->getKey(),
-                'verified_at' => now(),
-                'catatan_verifikasi' => $data['catatan_verifikasi'] ?? null,
-            ]);
-
-            $this->logApproval($request, $record, 'approved');
-        });
-
-        return $request->expectsJson()
-            ? response()->json($sptRealisasi->fresh()->load('verifiedBy'))
-            : redirect()->route('spt-realisasi.show', $sptRealisasi)->with('status', 'Realisasi disetujui dan anggaran diperbarui.');
-    }
-
-    public function reject(Request $request, SptRealisasi $sptRealisasi): JsonResponse|RedirectResponse
-    {
-        abort_unless($request->user()->hasRole('keuangan'), 403);
-
-        $data = $request->validate([
-            'catatan_verifikasi' => ['nullable', 'string'],
-        ]);
-
-        DB::transaction(function () use ($request, $sptRealisasi, $data) {
-            $record = SptRealisasi::query()->lockForUpdate()->findOrFail($sptRealisasi->getKey());
-            if ($record->status_verifikasi !== 'pending') {
-                throw ValidationException::withMessages([
-                    'status_verifikasi' => 'Hanya realisasi berstatus pending yang dapat ditolak.',
-                ]);
-            }
-
-            $record->update([
-                'status_verifikasi' => 'rejected',
-                'verified_by' => $request->user()->getKey(),
-                'verified_at' => now(),
-                'catatan_verifikasi' => $data['catatan_verifikasi'] ?? null,
-            ]);
-
-            $this->logApproval($request, $record, 'rejected');
-        });
-
-        return $request->expectsJson()
-            ? response()->json($sptRealisasi->fresh()->load('verifiedBy'))
-            : redirect()->route('spt-realisasi.show', $sptRealisasi)->with('status', 'Realisasi ditolak.');
+            : view('spt-realisasi.show', ['realisasi' => $sptRealisasi]);
     }
 
     private function scopeToUser($query, Request $request): void
@@ -260,18 +187,5 @@ class SptRealisasiController extends Controller
                 && mb_strtolower($sptPegawai->pegawai->email) === mb_strtolower($request->user()->email),
             403
         );
-    }
-
-    private function logApproval(Request $request, SptRealisasi $record, string $action): void
-    {
-        DB::table('activity_logs')->insert([
-            'type' => 'approval',
-            'action' => "SPT realisasi {$action}: {$record->getKey()}",
-            'user_id' => $request->user()->getKey(),
-            'ip' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
     }
 }
